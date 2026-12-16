@@ -1,0 +1,1 @@
+beb8db0840c68bacb3ad911987edb7c72b391e77cda529e07ffc77626f951050  Pawstash-fixed-arm64-debug.apk
