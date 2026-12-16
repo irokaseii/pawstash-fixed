@@ -72,8 +72,8 @@ jobs:
         run: |
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -print -quit)
           test -n "$APK"
-          sha256sum "$APK" > SHA256SUMS.txt
           cp "$APK" Pawstash-fixed-arm64.apk
+          sha256sum Pawstash-fixed-arm64.apk > SHA256SUMS.txt
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
