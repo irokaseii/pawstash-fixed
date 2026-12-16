@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build-android:
-    name: Build arm64 APK
+    name: Build arm64 debug APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -47,10 +47,10 @@ jobs:
           pnpm tauri icon src-tauri/icons/icon-manifest.json -o src-tauri/icons
           cp -r src-tauri/icons/android/* src-tauri/gen/android/app/src/main/res/
 
-      - name: Build arm64 APK
+      - name: Build arm64 debug APK
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/26.1.10909125
-        run: pnpm tauri android build --apk --target aarch64
+        run: pnpm tauri android build --debug --apk --target aarch64
 
       - name: Sign APK with an installable debug key
         shell: bash
@@ -72,15 +72,15 @@ jobs:
         run: |
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -print -quit)
           test -n "$APK"
-          cp "$APK" Pawstash-fixed-arm64.apk
-          sha256sum Pawstash-fixed-arm64.apk > SHA256SUMS.txt
+          cp "$APK" Pawstash-fixed-arm64-debug.apk
+          sha256sum Pawstash-fixed-arm64-debug.apk > SHA256SUMS.txt
 
-      - name: Upload APK artifact
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Pawstash-fixed-arm64
+          name: Pawstash-fixed-arm64-debug
           path: |
-            Pawstash-fixed-arm64.apk
+            Pawstash-fixed-arm64-debug.apk
             SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
