@@ -33,7 +33,7 @@
   import IconUser from '~icons/fluent/person-24-regular';
   import IconCloudSync from '~icons/fluent/cloud-sync-24-regular';
   import StableWeightLabel from '$lib/components/ui/StableWeightLabel.svelte';
-  import pawstashLogo from '$lib/assets/pawstash.png';
+  import pawmikuLogo from '$lib/assets/app-icon.png';
 
   interface NavItem {
     id: 'feed' | 'favorites' | 'library' | 'creators' | 'downloads' | 'settings';
@@ -128,24 +128,14 @@
           use:motion={'sidebar-item'}
           onclick={() => navigationState.navigateRoot('feed')}
           class="sidebar-btn logo-btn"
-          aria-label="Pawstash"
-          use:tooltip={isCompact ? { text: 'Pawstash', placement: 'right' } : undefined}
+          aria-label="PawMiku"
+          use:tooltip={isCompact ? { text: 'PawMiku', placement: 'right' } : undefined}
         >
           <div class="sidebar-icon">
-            <svg viewBox="0 0 602 602" fill="none" class="logo-svg" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <linearGradient id="logo-grad" x1="301" y1="0" x2="-2.17166e-05" y2="584.337" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#FCD8D2"/>
-                  <stop offset="1" stop-color="#FEB8AD"/>
-                </linearGradient>
-              </defs>
-              <g transform="translate(0, 8.5)">
-                <path d="M130.548 56.3212L414.821 178.14L301 226.902L18.361 105.771C24.725 99.2782 32.508 94.0322 41.366 90.6352L130.548 56.3212ZM188.082 34.2192L254.732 8.59119C284.529 -2.86373 317.514 -2.86373 347.311 8.59119L560.677 90.6352C569.492 94.0752 577.275 99.2352 583.639 105.771L469.431 154.705L188.082 34.2192ZM601.742 144.815L322.5 264.484V584.834C330.957 583.401 339.227 581.136 347.311 578.04L560.677 495.953C572.841 491.269 583.301 483.01 590.677 472.264C598.054 461.517 602.002 448.788 602 435.753V150.835C602 148.829 601.9 146.822 601.699 144.815M279.5 584.834V264.484L0.300999 144.815C0.130354 146.818 0.0299598 148.826 0 150.835V435.753C0.00172613 448.793 3.95568 461.526 11.3404 472.273C18.7252 483.02 29.1939 491.276 41.366 495.953L254.689 578.04C262.773 581.136 271.043 583.401 279.5 584.834Z" />
-              </g>
-            </svg>
+            <img src={pawmikuLogo} alt="" class="logo-svg logo-image" />
           </div>
           <span class="sidebar-label logo-label">
-            <img src={pawstashLogo} alt="Pawstash" class="logo-text-img" />
+            PawMiku
           </span>
         </button>
 
@@ -348,13 +338,9 @@
     transition: opacity var(--duration-fast) var(--ease-expo);
   }
 
-  .logo-svg path {
-    fill: var(--text-primary);
-    transition: fill var(--duration-normal) var(--ease-expo);
-  }
-
-  .sidebar-btn.logo-btn:hover .logo-svg path {
-    fill: url(#logo-grad);
+  .logo-image {
+    border-radius: 6px;
+    object-fit: cover;
   }
 
   .sidebar-btn.logo-btn:hover .logo-svg {
@@ -384,19 +370,6 @@
 
   .sidebar-btn.logo-btn:hover .logo-label {
     opacity: 1;
-  }
-
-  .logo-text-img {
-    height: 27px;
-    width: auto;
-    max-width: 100%;
-    object-fit: contain;
-    object-position: left center;
-    user-select: none;
-    -webkit-user-drag: none;
-    pointer-events: none;
-    flex-shrink: 0;
-    transition: opacity 160ms ease;
   }
 
   .profile-btn {

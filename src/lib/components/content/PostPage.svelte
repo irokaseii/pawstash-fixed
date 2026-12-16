@@ -1190,20 +1190,32 @@
 
   function getEffectiveFileSize(file?: Attachment | null): number {
     if (!file) return 0;
-    const declared = getAttachmentDeclaredSize(file);
-    if (declared > 0) return declared;
+    const downloadUrl = resolveAttachmentDownloadUrl(file);
+    const remoteUrl = remoteFileUrl(file);
+    const hasSeparateImageDownload = isAttachmentImage(file, remoteUrl) &&
+      Boolean(file.download_url) &&
+      downloadUrl !== remoteUrl;
+    if (downloadUrl) {
+      const probed = probedMediaSizes[downloadUrl] || globalProbedSizes.get(downloadUrl);
+      if (probed && probed > 0) return probed;
+    }
+
     if (file.path) {
-      if (probedMediaSizes[file.path] && probedMediaSizes[file.path] > 0) return probedMediaSizes[file.path];
+      if (!hasSeparateImageDownload && probedMediaSizes[file.path] && probedMediaSizes[file.path] > 0) return probedMediaSizes[file.path];
       const clean = cleanMediaPath(file.path);
-      if (clean && probedMediaSizes[clean] && probedMediaSizes[clean] > 0) return probedMediaSizes[clean];
-      const cached = globalProbedSizes.get(file.path) || (clean ? globalProbedSizes.get(clean) : undefined);
+      if (!hasSeparateImageDownload && clean && probedMediaSizes[clean] && probedMediaSizes[clean] > 0) return probedMediaSizes[clean];
+      const cached = !hasSeparateImageDownload
+        ? globalProbedSizes.get(file.path) || (clean ? globalProbedSizes.get(clean) : undefined)
+        : undefined;
       if (cached && cached > 0) return cached;
     }
+
     const job = attachmentDownload(file);
+    if (hasSeparateImageDownload) return 0;
     if (job && (job.total_bytes > 0 || job.downloaded_bytes > 0)) {
       return Math.max(job.total_bytes, job.downloaded_bytes);
     }
-    return 0;
+    return getAttachmentDeclaredSize(file);
   }
 
   let filteredMedia = $derived.by(() => {
@@ -1292,10 +1304,13 @@
       const isUnarchived = isFileUnarchived(file, Boolean(job?.final_path && job.status === 'completed'));
       const cachedVideoThumb = mediaIndex >= 0 ? videoThumbnails[mediaIndex] : undefined;
       const key = mediaElementKey(file) || `vid_${itemIndex}`;
+      const fullImageUrl = kind === 'image' && job?.status !== 'completed'
+        ? resolveAttachmentDownloadUrl(file) || url
+        : url;
       return {
         id: key,
         thumbnailKey: thumbnailKey(key, post),
-        url,
+        url: fullImageUrl,
         poster: cachedVideoThumb || attachmentThumbnailUrl(file, service, post),
         name: file.name || i18n.t('post.file'),
         kind,
@@ -1849,18 +1864,28 @@
       const path = file.path;
       const clean = path ? cleanMediaPath(path) : undefined;
       const currentSize = getEffectiveFileSize(file);
-      const cached = (path ? globalProbedSizes.get(path) : undefined) || (clean ? globalProbedSizes.get(clean) : undefined);
+      const downloadUrl = resolveAttachmentDownloadUrl(file);
+      const sourceUrl = remoteFileUrl(file);
+      const probeOriginalImage = isAttachmentImage(file, sourceUrl) &&
+        Boolean(file.download_url) &&
+        downloadUrl !== sourceUrl;
+      const cached = (downloadUrl ? globalProbedSizes.get(downloadUrl) : undefined) ||
+        (!probeOriginalImage && path ? globalProbedSizes.get(path) : undefined) ||
+        (!probeOriginalImage && clean ? globalProbedSizes.get(clean) : undefined);
 
-      if (currentSize > 0 || (path && probedMediaSizes[path]) || (clean && probedMediaSizes[clean]) || cached) {
+      if (cached || (downloadUrl && probedMediaSizes[downloadUrl]) ||
+          (!probeOriginalImage && (currentSize > 0 || (path && probedMediaSizes[path]) || (clean && probedMediaSizes[clean])))) {
         if (cached && path && !probedMediaSizes[path]) {
           probedMediaSizes = { ...probedMediaSizes, [path]: cached, ...(clean ? { [clean]: cached } : {}) };
         }
         continue;
       }
 
-      const url = path?.startsWith('http://') || path?.startsWith('https://')
-        ? path
-        : remoteFileUrl(file);
+      const url = downloadUrl.startsWith('http://') || downloadUrl.startsWith('https://')
+        ? downloadUrl
+        : path?.startsWith('http://') || path?.startsWith('https://')
+          ? path
+          : sourceUrl;
 
       if (url && url.startsWith('http')) {
         const key = path || url;
@@ -2828,7 +2853,7 @@
                           </div>
                         {:else}
                           {@const thumbUrl = attachmentThumbnailUrl(file!, service, post)}
-                          {@const displaySrc = thumbnailProxySrc(downloaded?.final_path ? url : (thumbUrl || url), 800) ?? url}
+                          {@const displaySrc = thumbnailProxySrc(thumbUrl || url, 800) ?? url}
                           <button
                             class="media-open-surface"
                             type="button"
