@@ -398,6 +398,7 @@ impl OnlyHavenPostRow {
                     server: None,
                     size: a.bytes,
                     url: None,
+                    download_url: None,
                     thumbnail_url: None,
                     extra,
                 }
