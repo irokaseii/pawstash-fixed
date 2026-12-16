@@ -1882,7 +1882,10 @@ impl ProviderManager {
         }
 
         if let Some(ref mut file) = post.file {
-            if file.path.is_some() {
+            if file.path.is_some()
+                || file.extra.contains_key("temp_url")
+                || file.extra.contains_key("temp_download_url")
+            {
                 let file_provider_id = file
                     .extra
                     .get("provider_id")
@@ -1900,7 +1903,10 @@ impl ProviderManager {
 
         if let Some(ref mut attachments) = post.attachments {
             for att in attachments.iter_mut() {
-                if att.path.is_some() {
+                if att.path.is_some()
+                    || att.extra.contains_key("temp_url")
+                    || att.extra.contains_key("temp_download_url")
+                {
                     let attachment_provider_id = att
                         .extra
                         .get("provider_id")

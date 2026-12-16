@@ -1133,6 +1133,70 @@ pub struct PawchiveProvider {
 }
 
 impl PawchiveProvider {
+    fn extra_url(attachment: &Attachment, key: &str) -> Option<String> {
+        attachment
+            .extra
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    }
+
+    fn is_preview_only(attachment: &Attachment) -> bool {
+        attachment
+            .extra
+            .get("preview_only")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    fn is_hls_url(url: &str) -> bool {
+        Url::parse(url)
+            .ok()
+            .is_some_and(|url| url.path().ends_with(".m3u8"))
+    }
+
+    fn thumbnail_path(path: &str) -> String {
+        let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        if segments.len() >= 3
+            && segments[0].len() == 3
+            && segments[1].len() == 2
+            && segments[2].starts_with(&segments[0][1..])
+        {
+            return format!(
+                "/{}",
+                std::iter::once(&segments[0][1..])
+                    .chain(segments[1..].iter().copied())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            );
+        }
+        path.to_string()
+    }
+
+    fn storage_download_url(&self, attachment: &Attachment, path: &str) -> Option<String> {
+        let has_server = attachment
+            .server
+            .as_deref()
+            .is_some_and(|server| !server.trim().is_empty());
+        if Self::is_preview_only(attachment) && !has_server {
+            return None;
+        }
+
+        let mut url =
+            Url::parse(&self.resolve_media_url(path, attachment.server.as_deref())).ok()?;
+        if let Some(name) = attachment
+            .name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+        {
+            url.query_pairs_mut().append_pair("f", name);
+        }
+        let url: String = url.into();
+        Some(url.replace('+', "%20"))
+    }
+
     fn archive_host_matches(url: &Url) -> bool {
         url.host_str()
             .map(str::to_ascii_lowercase)
@@ -1771,11 +1835,60 @@ impl SourceProvider for PawchiveProvider {
     }
 
     fn attachment_uses_thumbnail(&self, attachment: &Attachment) -> bool {
-        attachment
-            .extra
-            .get("preview_only")
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false)
+        Self::is_preview_only(attachment)
+    }
+
+    fn enrich_attachment(&self, attachment: &mut Attachment) {
+        let path = attachment.path.as_deref().unwrap_or_default();
+        if path.starts_with("/cloud_stream/") {
+            attachment.url = Some(path.to_string());
+            attachment.download_url = Some(path.to_string());
+            return;
+        }
+        if path.starts_with("cloud:") || path.starts_with("cloud_folder:") {
+            return;
+        }
+        if path.starts_with("http://") || path.starts_with("https://") {
+            let media_url =
+                self.normalize_media_url(&crate::cloud::normalize_cloud_direct_url(path));
+            attachment.url = Some(media_url.clone());
+            attachment.download_url = Some(media_url);
+            return;
+        }
+
+        let temp_download_url = Self::extra_url(attachment, "temp_download_url");
+        let temp_url = Self::extra_url(attachment, "temp_url");
+        let temp_file_url = temp_download_url.or_else(|| {
+            temp_url
+                .as_deref()
+                .filter(|url| !Self::is_hls_url(url))
+                .map(str::to_string)
+        });
+
+        let thumbnail_url = if path.is_empty() {
+            None
+        } else {
+            let thumbnail_path = Self::thumbnail_path(path);
+            let url = self.resolve_thumbnail_url(&thumbnail_path);
+            (!url.is_empty()).then_some(url)
+        };
+        attachment.thumbnail_url = thumbnail_url.clone();
+
+        let storage_url = if path.is_empty() {
+            None
+        } else {
+            self.storage_download_url(attachment, path)
+        };
+        let is_preview_only = Self::is_preview_only(attachment);
+        attachment.download_url = temp_file_url
+            .or(storage_url)
+            .or_else(|| is_preview_only.then(|| thumbnail_url.clone()).flatten());
+
+        attachment.url = if is_preview_only {
+            thumbnail_url.or_else(|| temp_url.filter(|url| Self::is_hls_url(&url)))
+        } else {
+            temp_url.or_else(|| attachment.download_url.clone())
+        };
     }
 
     fn resolve_post_url(&self, service: &str, creator_id: &str, post_id: &str) -> String {
@@ -2080,10 +2193,11 @@ mod tests {
         assert_eq!(attachment.url, attachment.thumbnail_url);
         assert!(attachment
             .url
+            .as_ref()
             .is_some_and(|url| url.starts_with("https://img.pawchive.pw/thumbnail/data/")));
         assert_eq!(
             attachment.download_url.as_deref(),
-            Some("https://file.pawchive.pw/data/10/e5/preview.jpg")
+            Some("https://img.pawchive.pw/thumbnail/data/10/e5/preview.jpg")
         );
         let slim = Post {
             file: Some(attachment),
@@ -2094,8 +2208,81 @@ mod tests {
             slim.file
                 .as_ref()
                 .and_then(|file| file.download_url.as_deref()),
-            Some("https://file.pawchive.pw/data/10/e5/preview.jpg")
+            Some("https://img.pawchive.pw/thumbnail/data/10/e5/preview.jpg")
         );
+    }
+
+    #[test]
+    fn storage_download_urls_include_the_original_filename() {
+        let provider = default_provider();
+        let attachment = Attachment {
+            name: Some("Lawine (Full).jpg".into()),
+            path: Some("/2cb/b0/cbb07da0111608f0.jpg".into()),
+            server: Some("https://n4.pawchive.pw".into()),
+            ..Attachment::default()
+        };
+
+        assert_eq!(
+            provider.storage_download_url(&attachment, attachment.path.as_deref().unwrap()),
+            Some(
+                "https://n4.pawchive.pw/data/2cb/b0/cbb07da0111608f0.jpg?f=Lawine%20%28Full%29.jpg"
+                    .into()
+            )
+        );
+    }
+
+    #[test]
+    fn deferred_files_prefer_the_signed_download_url() {
+        let mut attachment = Attachment {
+            name: Some("original.jpg".into()),
+            path: Some("/75/9a/original.jpg".into()),
+            extra: HashMap::from([
+                ("preview_only".into(), serde_json::Value::Bool(true)),
+                (
+                    "temp_url".into(),
+                    serde_json::Value::String("https://t3.pawchive.pw/f/preview.jpg".into()),
+                ),
+                (
+                    "temp_download_url".into(),
+                    serde_json::Value::String(
+                        "https://t3.pawchive.pw/f/original.jpg?e=1&s=2".into(),
+                    ),
+                ),
+            ]),
+            ..Attachment::default()
+        };
+        default_provider().enrich_attachment(&mut attachment);
+
+        assert_eq!(
+            attachment.download_url.as_deref(),
+            Some("https://t3.pawchive.pw/f/original.jpg?e=1&s=2")
+        );
+        assert_eq!(
+            attachment.url.as_deref(),
+            Some("https://img.pawchive.pw/thumbnail/data/75/9a/original.jpg")
+        );
+    }
+
+    #[test]
+    fn thumbnail_path_drops_the_storage_flag_digit() {
+        assert_eq!(
+            PawchiveProvider::thumbnail_path("/2cb/b0/cbb07da0111608f0ff59e5b7de0bff80.jpg"),
+            "/cb/b0/cbb07da0111608f0ff59e5b7de0bff80.jpg"
+        );
+    }
+
+    #[test]
+    fn preview_only_non_images_without_a_full_copy_are_not_downloadable() {
+        let mut attachment = Attachment {
+            name: Some("clip.mp4".into()),
+            path: Some("/ab/cd/clip.mp4".into()),
+            extra: HashMap::from([("preview_only".into(), serde_json::Value::Bool(true))]),
+            ..Attachment::default()
+        };
+        default_provider().enrich_attachment(&mut attachment);
+
+        assert!(attachment.download_url.is_none());
+        assert!(attachment.url.is_none());
     }
 
     #[test]

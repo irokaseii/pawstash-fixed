@@ -961,8 +961,9 @@ export function getPostDownloadTargets(post: Post): DownloadTarget[] {
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    if (!item.path) continue;
-    const pathKey = item.path.toLowerCase();
+    const mediaId = item.path || item.download_url;
+    if (!mediaId) continue;
+    const pathKey = mediaId.toLowerCase();
     if (seenPaths.has(pathKey)) continue;
     seenPaths.add(pathKey);
 
@@ -974,7 +975,7 @@ export function getPostDownloadTargets(post: Post): DownloadTarget[] {
     }
 
     targets.push({
-      mediaId: item.path,
+      mediaId,
       url,
       filename
     });

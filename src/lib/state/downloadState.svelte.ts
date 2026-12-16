@@ -171,6 +171,27 @@ export class DownloadState {
   }
 
   async retry(id: string) {
+    const item = this.downloads.find((download) => download.id === id);
+    if (item && isPawchiveMediaUrl(item.url)) {
+      const post = await apiFetchPost(item.service, item.creator_id, item.post_id);
+      if (!post) {
+        throw new Error('Could not refresh this Pawchive post before retrying the download.');
+      }
+
+      const targets = getPostDownloadTargets(post);
+      const target = targets.find((candidate) =>
+        candidate.mediaId === item.media_id ||
+        candidate.filename === item.filename ||
+        item.filename.endsWith(` - ${candidate.filename}`)
+      );
+      if (!target) {
+        throw new Error('Could not find this file in the refreshed Pawchive post. Open the post and queue it again.');
+      }
+
+      this.upsert(await apiStartDownload(post, target.mediaId, target.url, target.filename));
+      return;
+    }
+
     this.upsert(await apiRetryDownload(id));
   }
 
@@ -276,6 +297,15 @@ export class DownloadState {
       total += await this.downloadPost(post);
     }
     return total;
+  }
+}
+
+function isPawchiveMediaUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host === 'pawchive.pw' || host.endsWith('.pawchive.pw');
+  } catch {
+    return false;
   }
 }
 

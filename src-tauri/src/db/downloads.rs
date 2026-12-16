@@ -87,10 +87,12 @@ impl DownloadRepository {
         let connection = self.connection.lock().map_err(|error| error.to_string())?;
         connection
             .execute(
-                "INSERT OR IGNORE INTO download_jobs (
+                "INSERT INTO download_jobs (
                     id, logical_key, service, creator_id, post_id, media_id,
                     url, filename, output_dir, temp_path, final_path, engine, status
-                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,'queued')",
+                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,'queued')
+                 ON CONFLICT(logical_key) DO UPDATE SET url = excluded.url
+                 WHERE download_jobs.status IN ('failed', 'paused', 'missing', 'cancelled')",
                 params![
                     input.id,
                     input.logical_key,
@@ -812,11 +814,39 @@ mod tests {
         let duplicate = repository
             .create_or_get(NewDownloadJob {
                 id: "job-2",
+                url: "https://example.test/updated",
                 ..input()
             })
             .unwrap();
         assert_eq!(first.id, duplicate.id);
+        assert_eq!(duplicate.url, "https://example.test/file");
         assert_eq!(repository.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn requeueing_a_failed_download_refreshes_its_url() {
+        let repository = DownloadRepository::in_memory();
+        repository.create_or_get(input()).unwrap();
+        repository
+            .mark_failed("job-1", "download_failed", "HTTP 404")
+            .unwrap();
+
+        let refreshed = repository
+            .create_or_get(NewDownloadJob {
+                id: "job-2",
+                url: "https://example.test/full-resolution?f=image.jpg",
+                ..input()
+            })
+            .unwrap();
+        assert_eq!(
+            refreshed.url,
+            "https://example.test/full-resolution?f=image.jpg"
+        );
+        assert_eq!(refreshed.status, "failed");
+
+        let retried = repository.retry("job-1").unwrap();
+        assert_eq!(retried.url, refreshed.url);
+        assert_eq!(retried.status, "queued");
     }
 
     #[test]

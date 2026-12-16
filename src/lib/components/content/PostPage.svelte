@@ -1163,14 +1163,14 @@
   let probedMediaSizes = $state<Record<string, number>>({});
   const probingMediaPaths = new Set<string>();
 
-  function attachmentDownload(file?: { path?: string; name?: string; cloud_node_id?: string }) {
+  function attachmentDownload(file?: { path?: string; download_url?: string; name?: string; cloud_node_id?: string }) {
     if (!file) return undefined;
     return downloadState.downloads.find((item) =>
       item.service === service &&
       item.creator_id === creatorId &&
       item.post_id === postId &&
       (
-        (Boolean(file.path) && item.media_id === file.path) ||
+        (Boolean(file.path || file.download_url) && item.media_id === (file.path || file.download_url)) ||
         (Boolean((file as any).cloud_node_id) && item.media_id === (file as any).cloud_node_id) ||
         (Boolean(file.name) && item.filename === file.name)
       )
@@ -1958,13 +1958,14 @@
     return attachmentDownloadUrl(file as Attachment, service, post);
   }
 
-  async function download(file: { path?: string; server?: string; name?: string; is_cloud?: boolean; cloud_folder_result?: any; cloud_node_id?: string }, index: number) {
-    if (!file.path) return;
+  async function download(file: { path?: string; download_url?: string; server?: string; name?: string; is_cloud?: boolean; cloud_folder_result?: any; cloud_node_id?: string }, index: number) {
+    const mediaId = file.path || file.download_url;
+    if (!mediaId) return;
     try {
       if (!post) return;
       const targetName = file.name || `${postId}_${index + 1}`;
       const targetUrl = resolveAttachmentDownloadUrl(file);
-      await downloadState.start(post, file.path, targetUrl, targetName);
+      await downloadState.start(post, mediaId, targetUrl, targetName);
       notify.success(i18n.t('feed.download_started'), { description: targetName, glyph: 'download' });
     } catch (error) {
       notify.error(i18n.t('feed.download_failed'), error);
@@ -2012,7 +2013,7 @@
 
     const pendingMedia = downloadableMedia.filter((file) => {
       const job = attachmentDownload(file);
-      return file.path && (!job || ['failed', 'cancelled', 'missing'].includes(job.status));
+      return (file.path || file.download_url) && (!job || ['failed', 'cancelled', 'missing'].includes(job.status));
     });
     if (pendingMedia.length === 0) return;
 
@@ -2021,7 +2022,7 @@
       const results = await Promise.allSettled(
         pendingMedia.map((file, index) => {
           const targetUrl = resolveAttachmentDownloadUrl(file);
-          return downloadState.start(post!, file.path!, targetUrl, file.name || `${postId}_${index + 1}`);
+          return downloadState.start(post!, file.path || file.download_url!, targetUrl, file.name || `${postId}_${index + 1}`);
         })
       );
       const started = results.filter((result) => result.status === 'fulfilled').length;
