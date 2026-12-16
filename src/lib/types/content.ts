@@ -4,6 +4,7 @@ export interface Attachment {
   server?: string;
   size?: number;
   url?: string;
+  download_url?: string;
   thumbnail_url?: string;
   [key: string]: unknown;
 }

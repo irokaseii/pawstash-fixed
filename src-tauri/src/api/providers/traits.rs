@@ -446,11 +446,14 @@ pub trait SourceProvider: Send + Sync {
         };
         if path.starts_with("http://") || path.starts_with("https://") {
             let normalized = crate::cloud::normalize_cloud_direct_url(&path);
-            attachment.url = Some(self.normalize_media_url(&normalized));
+            let media_url = self.normalize_media_url(&normalized);
+            attachment.url = Some(media_url.clone());
+            attachment.download_url = Some(media_url);
             return;
         }
         if path.starts_with("/cloud_stream/") {
-            attachment.url = Some(path);
+            attachment.url = Some(path.clone());
+            attachment.download_url = Some(path);
             return;
         }
         if path.starts_with("cloud:") || path.starts_with("cloud_folder:") {
@@ -461,13 +464,16 @@ pub trait SourceProvider: Send + Sync {
         let thumbnail_url = self.resolve_thumbnail_url(&canonical_path);
         attachment.thumbnail_url = (!thumbnail_url.is_empty()).then_some(thumbnail_url);
 
+        let media_url = self.resolve_media_url(&canonical_path, attachment.server.as_deref());
+        attachment.download_url =
+            (!media_url.is_empty()).then(|| self.normalize_media_url(&media_url));
+
         if self.attachment_uses_thumbnail(attachment) {
             attachment.url = attachment.thumbnail_url.clone();
             return;
         }
 
-        let media_url = self.resolve_media_url(&canonical_path, attachment.server.as_deref());
-        attachment.url = (!media_url.is_empty()).then(|| self.normalize_media_url(&media_url));
+        attachment.url = attachment.download_url.clone();
     }
 
     fn resolve_post_url(&self, service: &str, creator_id: &str, post_id: &str) -> String;

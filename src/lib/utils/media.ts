@@ -334,6 +334,18 @@ export function attachmentMediaUrl(file: Attachment, _service?: string, _post?: 
   return '';
 }
 
+export function attachmentDownloadUrl(file: Attachment, service?: string, post?: Post | null): string {
+  const url = file.download_url;
+  if (url && (
+    url.startsWith('http://') ||
+    url.startsWith('https://') ||
+    url.startsWith('/cloud_stream/')
+  )) {
+    return normalizeProviderMediaUrl(url);
+  }
+  return attachmentMediaUrl(file, service, post);
+}
+
 export function isSameAttachment(a: Attachment | null | undefined, b: Attachment | null | undefined): boolean {
   if (!a || !b) return false;
   if (a === b) return true;
@@ -954,7 +966,7 @@ export function getPostDownloadTargets(post: Post): DownloadTarget[] {
     if (seenPaths.has(pathKey)) continue;
     seenPaths.add(pathKey);
 
-    const url = attachmentMediaUrl(item, post.service);
+    const url = attachmentDownloadUrl(item, post.service, post);
     let filename = item.name || `media_${i + 1}`;
     if (!filename.includes('.')) {
       const ext = inferAttachmentExtension(item);

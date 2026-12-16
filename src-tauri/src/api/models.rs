@@ -11,6 +11,8 @@ pub struct Attachment {
     #[serde(default)]
     pub url: Option<String>,
     #[serde(default)]
+    pub download_url: Option<String>,
+    #[serde(default)]
     pub thumbnail_url: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
@@ -32,6 +34,10 @@ impl Attachment {
             && self.size.is_none()
             && self
                 .url
+                .as_deref()
+                .is_none_or(|value| value.trim().is_empty())
+            && self
+                .download_url
                 .as_deref()
                 .is_none_or(|value| value.trim().is_empty())
             && self
@@ -163,6 +169,7 @@ impl Post {
                         server: a.server.clone(),
                         size: a.size,
                         url: a.url.clone(),
+                        download_url: a.download_url.clone(),
                         thumbnail_url: a.thumbnail_url.clone(),
                         extra: HashMap::new(),
                     })
@@ -174,6 +181,7 @@ impl Post {
                 server: f.server.clone(),
                 size: f.size,
                 url: f.url.clone(),
+                download_url: f.download_url.clone(),
                 thumbnail_url: f.thumbnail_url.clone(),
                 extra: HashMap::new(),
             }),

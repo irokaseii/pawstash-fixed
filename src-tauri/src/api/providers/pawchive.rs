@@ -2081,6 +2081,21 @@ mod tests {
         assert!(attachment
             .url
             .is_some_and(|url| url.starts_with("https://img.pawchive.pw/thumbnail/data/")));
+        assert_eq!(
+            attachment.download_url.as_deref(),
+            Some("https://file.pawchive.pw/data/10/e5/preview.jpg")
+        );
+        let slim = Post {
+            file: Some(attachment),
+            ..Post::default()
+        }
+        .to_slim();
+        assert_eq!(
+            slim.file
+                .as_ref()
+                .and_then(|file| file.download_url.as_deref()),
+            Some("https://file.pawchive.pw/data/10/e5/preview.jpg")
+        );
     }
 
     #[test]
