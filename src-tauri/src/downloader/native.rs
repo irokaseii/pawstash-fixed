@@ -13,11 +13,11 @@ use tokio::io::AsyncWriteExt;
 
 static CLIENT_CACHE: OnceLock<std::sync::Mutex<HashMap<String, Client>>> = OnceLock::new();
 
-const PROGRESS_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+const PROGRESS_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1000);
 const NOTIFICATION_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1000);
 const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(2500);
 const PROBE_BYTES_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
-const PROBE_CONCURRENCY: usize = 8;
+const PROBE_CONCURRENCY: usize = 2;
 
 pub struct NativeDownloader;
 
@@ -62,35 +62,6 @@ impl NativeDownloader {
         }
 
         if let Ok(headers) = Self::headers(&task_stub, Some("bytes=0-0")) {
-            if let Ok(response) = client
-                .get(&target_url)
-                .headers(headers)
-                .timeout(PROBE_TIMEOUT)
-                .send()
-                .await
-            {
-                let status = response.status();
-                if status == StatusCode::PARTIAL_CONTENT || status.is_success() {
-                    if let Some(total) = response
-                        .headers()
-                        .get(CONTENT_RANGE)
-                        .and_then(|value| value.to_str().ok())
-                        .and_then(|value| value.rsplit_once('/').map(|(_, total)| total.trim()))
-                        .and_then(|total| total.parse::<u64>().ok())
-                        .filter(|total| *total > 0)
-                    {
-                        return Some(total);
-                    }
-                    if status == StatusCode::OK {
-                        if let Some(len) = response.content_length().filter(|len| *len > 0) {
-                            return Some(len);
-                        }
-                    }
-                }
-            }
-        }
-
-        if let Ok(headers) = Self::headers(&task_stub, Some("bytes=0-1")) {
             if let Ok(response) = client
                 .get(&target_url)
                 .headers(headers)

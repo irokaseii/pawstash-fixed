@@ -25,11 +25,41 @@ use crate::subscriptions::SubscriptionManager;
 use crate::sync::client::SyncDevice;
 use crate::sync::manager::{SyncManager, SyncStatus};
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
+
+fn should_enrich_download_post(service: &str, creator_id: &str, post_id: &str) -> bool {
+    static LAST_ENRICHMENT: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+    const COOLDOWN: Duration = Duration::from_secs(10 * 60);
+
+    let key = format!("{service}:{creator_id}:{post_id}");
+    let Ok(mut last_enrichment) = LAST_ENRICHMENT.get_or_init(Default::default).lock() else {
+        return false;
+    };
+    let now = Instant::now();
+    last_enrichment.retain(|_, started| now.duration_since(*started) < COOLDOWN);
+    if last_enrichment.contains_key(&key) {
+        return false;
+    }
+    last_enrichment.insert(key, now);
+    true
+}
+
+#[cfg(test)]
+mod download_enrichment_tests {
+    use super::should_enrich_download_post;
+
+    #[test]
+    fn download_side_effects_are_deduplicated_per_post() {
+        let post_id = uuid::Uuid::new_v4().to_string();
+        assert!(should_enrich_download_post("test", "creator", &post_id));
+        assert!(!should_enrich_download_post("test", "creator", &post_id));
+    }
+}
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ResolvedPostLink {
@@ -2719,78 +2749,80 @@ pub async fn start_download(
     let settings = state.config_manager.load()?;
     state.content.pin_post(&post, "download", "")?;
 
-    let bg_content = state.content.clone();
-    let bg_provider = state.provider_manager.clone();
-    let bg_post = post.clone();
-    let bg_settings = settings.clone();
-    tokio::spawn(async move {
-        if let Ok(creator) = bg_provider
-            .fetch_creator_profile(&bg_post.service, &bg_post.user, None)
-            .await
-        {
-            let profile = CreatorProfile {
-                id: creator.id,
-                name: creator.name,
-                service: creator.service,
-                public_id: creator.public_id,
-                relation_id: creator.relation_id,
-                indexed: creator.indexed.map(serde_json::Value::from),
-                updated: creator.updated.map(serde_json::Value::from),
-                favorited: creator.favorited,
-                ever_imported: creator.ever_imported,
-                avatar_url: creator.avatar_url,
-                avatar_path: creator.avatar_path,
-                banner_url: creator.banner_url,
-                banner_path: creator.banner_path,
-                page_url: creator.page_url,
-                extra: creator.extra,
-            };
-            let _ = bg_content.save_creator(&profile);
-        }
-        for kind in ["avatar", "banner"] {
-            if bg_content
-                .artwork_path(&bg_post.service, &bg_post.user, kind)
-                .ok()
-                .flatten()
-                .is_none()
+    if should_enrich_download_post(&post.service, &post.user, &post.id) {
+        let bg_content = state.content.clone();
+        let bg_provider = state.provider_manager.clone();
+        let bg_post = post.clone();
+        let bg_settings = settings.clone();
+        tokio::spawn(async move {
+            if let Ok(creator) = bg_provider
+                .fetch_creator_profile(&bg_post.service, &bg_post.user, None)
+                .await
             {
-                if let Ok(data) = bg_provider
-                    .fetch_creator_artwork_data_url(&bg_post.service, &bg_post.user, kind)
-                    .await
+                let profile = CreatorProfile {
+                    id: creator.id,
+                    name: creator.name,
+                    service: creator.service,
+                    public_id: creator.public_id,
+                    relation_id: creator.relation_id,
+                    indexed: creator.indexed.map(serde_json::Value::from),
+                    updated: creator.updated.map(serde_json::Value::from),
+                    favorited: creator.favorited,
+                    ever_imported: creator.ever_imported,
+                    avatar_url: creator.avatar_url,
+                    avatar_path: creator.avatar_path,
+                    banner_url: creator.banner_url,
+                    banner_path: creator.banner_path,
+                    page_url: creator.page_url,
+                    extra: creator.extra,
+                };
+                let _ = bg_content.save_creator(&profile);
+            }
+            for kind in ["avatar", "banner"] {
+                if bg_content
+                    .artwork_path(&bg_post.service, &bg_post.user, kind)
+                    .ok()
+                    .flatten()
+                    .is_none()
                 {
-                    let _ = bg_content.store_artwork_data_url(
-                        &bg_post.service,
-                        &bg_post.user,
-                        kind,
-                        &data,
-                    );
-                    bg_provider.invalidate_artwork_index().await;
+                    if let Ok(data) = bg_provider
+                        .fetch_creator_artwork_data_url(&bg_post.service, &bg_post.user, kind)
+                        .await
+                    {
+                        let _ = bg_content.store_artwork_data_url(
+                            &bg_post.service,
+                            &bg_post.user,
+                            kind,
+                            &data,
+                        );
+                        bg_provider.invalidate_artwork_index().await;
+                    }
                 }
             }
-        }
-        if let Some(file) = bg_post
-            .file
-            .as_ref()
-            .filter(|file| file.path.is_some())
-            .or_else(|| {
-                bg_post
-                    .attachments
-                    .as_ref()
-                    .and_then(|items| items.iter().find(|file| file.path.is_some()))
-            })
-            .and_then(|file| file.path.as_deref())
-        {
-            let prov_id = bg_post.extra.get("provider_id").and_then(|v| v.as_str());
-            let preview_url = bg_provider
-                .resolve_thumbnail_url(&bg_post.service, file, prov_id)
-                .await;
-            if let Ok(client) = crate::net::shared_client(&bg_settings) {
-                let _ = bg_content
-                    .cache_post_preview(&bg_post, &preview_url, &client)
+            if let Some(file) = bg_post
+                .file
+                .as_ref()
+                .filter(|file| file.path.is_some())
+                .or_else(|| {
+                    bg_post
+                        .attachments
+                        .as_ref()
+                        .and_then(|items| items.iter().find(|file| file.path.is_some()))
+                })
+                .and_then(|file| file.path.as_deref())
+            {
+                let prov_id = bg_post.extra.get("provider_id").and_then(|v| v.as_str());
+                let preview_url = bg_provider
+                    .resolve_thumbnail_url(&bg_post.service, file, prov_id)
                     .await;
+                if let Ok(client) = crate::net::shared_client(&bg_settings) {
+                    let _ = bg_content
+                        .cache_post_preview(&bg_post, &preview_url, &client)
+                        .await;
+                }
             }
-        }
-    });
+        });
+    }
 
     let creator_name =
         crate::downloader::template::resolve_creator_name(&state.content, &post, None);

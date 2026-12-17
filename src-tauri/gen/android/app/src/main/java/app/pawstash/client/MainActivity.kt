@@ -5,12 +5,15 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.view.View
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import java.io.File
 
 class MainActivity : TauriActivity() {
+  private var appWebView: WebView? = null
+
   companion object {
     @Volatile
     var instance: MainActivity? = null
@@ -236,6 +239,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onWebViewCreate(webView: WebView) {
+    appWebView = webView
     webView.settings.useWideViewPort = true
   }
 
@@ -301,6 +305,14 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     instance = this
+    WebView.resumeTimers()
+    appWebView?.let { webView ->
+      webView.onResume()
+      webView.visibility = View.VISIBLE
+      webView.alpha = 1f
+      webView.requestLayout()
+      webView.postInvalidateOnAnimation()
+    }
     try {
       initAndroidContext(this)
     } catch (e: Throwable) {
@@ -308,8 +320,14 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  override fun onPause() {
+    super.onPause()
+    appWebView?.onPause()
+  }
+
   override fun onDestroy() {
     super.onDestroy()
+    appWebView = null
     if (instance == this) instance = null
   }
 
