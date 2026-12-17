@@ -305,8 +305,8 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     instance = this
-    WebView.resumeTimers()
     appWebView?.let { webView ->
+      webView.resumeTimers()
       webView.onResume()
       webView.visibility = View.VISIBLE
       webView.alpha = 1f
